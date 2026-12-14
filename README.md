@@ -14,6 +14,7 @@ A self-hosted AI gateway for home networks. Sits above Ollama or any local LLM b
 - **Concurrent queue** — configurable LLM + Express queues with p-queue
 - **Job cancel / flush** — abort any running or queued job on demand
 - **Backend abstraction** — switch between Ollama and any OpenAI-compatible server (vLLM, LM Studio) with one env var
+- **Ollama Cloud routing** — a model tagged `:cloud`/`-cloud` (e.g. `gpt-oss:120b-cloud`) routes to Ollama's hosted API automatically, per-request, alongside your local models
 - **SQLite job log** — every job persisted with client ID, model, elapsed time, status
 - **React dashboard** — live queue stats, job history with filtering, per-job abort, CSV/JSON export
 - **Structured logging** — pretty (dev) or JSON (production) via `LOG_FORMAT`
@@ -26,6 +27,7 @@ A self-hosted AI gateway for home networks. Sits above Ollama or any local LLM b
 - Node.js 22+
 - [Ollama](https://ollama.com) running locally, **or** an OpenAI-compatible server (vLLM, LM Studio)
 - At least one model pulled: `ollama pull llama3.2:3b && ollama pull nomic-embed-text`
+- Optional: an [Ollama Cloud API key](https://ollama.com/settings/keys) if you want to route any model to `ollama.com` via its `:cloud`/`-cloud` tag — see [Backend switching](#backend-switching)
 
 ---
 
@@ -362,6 +364,19 @@ Cancel all queued and running jobs immediately.
 BACKEND=ollama
 OLLAMA_URL=http://localhost:11434
 ```
+
+### Ollama Cloud (optional, per-model — no separate BACKEND needed)
+
+Any model tagged `:cloud` or `-cloud` (Ollama's own naming convention, e.g. `gemma4:cloud`, `gpt-oss:120b-cloud`) is routed to `https://ollama.com` instead of your local server — decided per request, so local and cloud models can be mixed freely (e.g. `MODEL_DEFAULT` local, `MODEL_CODER` on cloud).
+
+```env
+OLLAMA_CLOUD_URL=https://ollama.com
+OLLAMA_CLOUD_API_KEY=your-key-here   # create at https://ollama.com/settings/keys
+```
+
+- No `ollama pull` needed for cloud models — requests go straight to `ollama.com` over HTTPS with the key as a bearer token.
+- If `OLLAMA_CLOUD_API_KEY` is empty, a `-cloud`/`:cloud` model request fails immediately with a clear error instead of hitting `ollama.com` unauthenticated.
+- `GET /api/v1/health`'s model list (`listModels()`/`getLoadedModels()`) stays local-only — it never calls `ollama.com`, so polling health doesn't spend cloud usage.
 
 ### OpenAI-compatible (vLLM, LM Studio)
 

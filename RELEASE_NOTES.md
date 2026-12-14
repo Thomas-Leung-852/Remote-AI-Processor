@@ -1,5 +1,23 @@
 # Release Notes — Remote AI Processor
 ---
+## v1.2.0
+2026/12/15
+
+### New
+
+- Ollama cloud routing: models tagged :cloud or -cloud auto-route to https://ollama.com instead of local.
+- OLLAMA_CLOUD_URL / OLLAMA_CLOUD_API_KEY env vars added for cloud auth.
+
+### Modified
+
+- config.js: added ollama.cloudUrl and ollama.cloudApiKey fields.
+- ollama.js: streamChat/embedText now pick base URL + auth header per model via endpointFor().
+- .env.example: documented cloud vars and the :cloud/-cloud naming convention.
+
+### Fixed
+
+N/A — nothing pending on this project.
+
 
 ## v1.1.0      
 2026/11/28

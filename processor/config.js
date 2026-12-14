@@ -17,7 +17,10 @@ export const config = {
 
   // Ollama backend config
   ollama: {
-    url: process.env.OLLAMA_URL || 'http://localhost:11434',
+    url:         process.env.OLLAMA_URL           || 'http://localhost:11434',
+    // Used only for models tagged ":cloud" or "-cloud" (e.g. gpt-oss:120b-cloud).
+    cloudUrl:    process.env.OLLAMA_CLOUD_URL      || 'https://ollama.com',
+    cloudApiKey: process.env.OLLAMA_CLOUD_API_KEY  || '',
   },
 
   // OpenAI-compatible backend config
