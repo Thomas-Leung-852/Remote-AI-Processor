@@ -1,6 +1,5 @@
 node_modules/
 dist/
-images/
 processor/data/
 .env
 .env.local
@@ -9,7 +8,6 @@ processor/data/
 *.pem
 *.db
 certs/
-processor/public/assets/
 test_plan.md
 test_load.sql
 
