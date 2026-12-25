@@ -11,6 +11,7 @@ A self-hosted AI gateway for home networks. Sits above Ollama or any local LLM b
 - **Streaming via SSE** — tokens arrive in real time as the model generates them
 - **Batch mode** — single JSON response for integrations that don't need streaming
 - **Text embeddings** — vector generation via dedicated fast-path queue
+- **Vision (image) requests** — `vision`/`vision-small` modes accept images alongside the prompt, with client-side resize/downscale and a shared server-enforced size cap
 - **Concurrent queue** — configurable LLM + Express queues with p-queue
 - **Job cancel / flush** — abort any running or queued job on demand
 - **Backend abstraction** — switch between Ollama and any OpenAI-compatible server (vLLM, LM Studio) with one env var
@@ -27,6 +28,7 @@ A self-hosted AI gateway for home networks. Sits above Ollama or any local LLM b
 - Node.js 22+
 - [Ollama](https://ollama.com) running locally, **or** an OpenAI-compatible server (vLLM, LM Studio)
 - At least one model pulled: `ollama pull llama3.2:3b && ollama pull nomic-embed-text`
+- Optional, for `vision`/`vision-small` modes: a vision-capable model, e.g. `ollama pull qwen2.5vl:32b` (or a smaller `qwen2.5vl:7b` for `vision-small`)
 - Optional: an [Ollama Cloud API key](https://ollama.com/settings/keys) if you want to route any model to `ollama.com` via its `:cloud`/`-cloud` tag — see [Backend switching](#backend-switching)
 
 ---
@@ -224,6 +226,8 @@ The dashboard shows:
 - **Job stats** — counts by status (queued / running / done / error / cancelled)
 - **Memory** — RSS and heap usage bars
 - **Loaded models** — currently loaded models (Ollama only)
+- **Configured models** — the model assigned to each mode, including `vision`/`vision-small`
+- **Usage analytics** — per-client request counts and mode mix (including vision), for the current month and full history
 - **Job history** — live table with filter by status, per-job abort, CSV/JSON export
 - **Flush button** — cancel everything immediately
 
@@ -249,7 +253,15 @@ Returns server status, queue counts, loaded models, memory usage.
   "jobs": { "queued": 0, "running": 2, "done": 45, "error": 0, "cancelled": 0 },
   "llm": { "models": ["llama3.2:3b", "nomic-embed-text"], "loaded": [...] },
   "memory": { "rss": 128, "heapUsed": 64, "heapTotal": 80, "external": 4 },
-  "config": { "concurrency": 4, "concurrencyExpress": 8, "models": {...} }
+  "config": {
+    "concurrency": 4, "concurrencyExpress": 8,
+    "models": {
+      "thinking": "deepseek-r1:14b", "thinkingSmall": "deepseek-r1:7b",
+      "coder": "qwen2.5-coder:32b", "coderSmall": "qwen2.5-coder:7b",
+      "vision": "qwen2.5vl:32b", "visionSmall": "qwen2.5vl:7b",
+      "default": "llama3.2:3b", "embed": "nomic-embed-text"
+    }
+  }
 }
 ```
 
@@ -266,11 +278,14 @@ Returns server status, queue counts, loaded models, memory usage.
   "systemPrompt": "You are a helpful assistant.",
   "mode":         "default",
   "model":        "llama3.2:3b",
+  "images":       [{ "data": "<base64>", "mimeType": "image/jpeg" }],
   "options":      { "temperature": 0.7 }
 }
 ```
 
-`mode` picks the model: `thinking` → `MODEL_THINKING`, `coder` → `MODEL_CODER`, `default` → `MODEL_DEFAULT`. `model` overrides all.
+`mode` picks the model: `thinking`/`thinking-small` → `MODEL_THINKING`/`MODEL_THINKING_SMALL`, `coder`/`coder-small` → `MODEL_CODER`/`MODEL_CODER_SMALL`, `vision`/`vision-small` → `MODEL_VISION`/`MODEL_VISION_SMALL`, `default` → `MODEL_DEFAULT`. `model` overrides all.
+
+`images` is optional and only meaningful for `vision`/`vision-small` — omit it entirely for other modes. See [Vision (image) requests](#vision-image-requests) below for the field shape, size limits, and client-side helpers.
 
 **Response:** `text/event-stream`
 
@@ -292,7 +307,7 @@ On client disconnect or cancel: `{"type":"cancelled","jobId":"..."}`.
 
 ### `POST /api/v1/process/batch` — non-streaming
 
-Same body as `/process`. Returns when the full response is ready.
+Same body as `/process` (including the optional `images` field for `vision`/`vision-small`). Returns when the full response is ready.
 
 ```json
 { "jobId": "...", "result": "Hello world" }
@@ -314,6 +329,51 @@ Use for slow models or integrations that can't handle SSE.
 ```
 
 Goes through the Express queue (high concurrency, never blocked by LLM jobs).
+
+---
+
+## Vision (image) requests
+
+`vision` and `vision-small` reuse `/api/v1/process` and `/api/v1/process/batch` — there's no separate endpoint. Add an `images` array to the body:
+
+```json
+{
+  "mode":       "vision",
+  "userPrompt": "What's in this image?",
+  "images":     [{ "data": "<base64>", "mimeType": "image/jpeg" }]
+}
+```
+
+- `images` is a list of `{ data, mimeType }` objects — `data` is the raw image bytes, base64-encoded, no `data:` URI prefix.
+- Omit `images` entirely (or send `[]`) for non-vision modes.
+- The **combined raw size of all images in one request** is capped by `MAX_IMAGE_MB` (processor `.env`, default `10`). Oversized requests are rejected with HTTP 413 before reaching the model. The Express JSON body-size limit is derived from this automatically — raising `MAX_IMAGE_MB` is the only setting you need to change.
+
+### Using the client library
+
+`client/client.js`'s `processVisionPrompt()` handles image prep for you — reads a local file, auto-rotates via EXIF, downscales so the long edge is ≤ `AI_VISION_LONG_EDGE` (never upscales), re-encodes to JPEG at `AI_VISION_JPEG_QUALITY` (PNG sources stay PNG), and enforces `AI_MAX_IMAGE_MB` client-side before sending:
+
+```js
+import { processVisionPrompt } from './client.js';
+
+const answer = await processVisionPrompt({
+  userPrompt: 'Describe this photo',
+  imagePaths: ['./photo.jpg'],
+  mode: 'vision',   // or 'vision-small'
+});
+```
+
+Relevant `client/.env` options: `AI_MAX_IMAGE_MB`, `AI_VISION_LONG_EDGE`, `AI_VISION_JPEG_QUALITY` — see [client-README.md](./client-README.md) for the full list.
+
+### Vision test app
+
+`client/examples/vision/` is a small standalone browser UI for trying vision prompts without writing any code — it uploads an image locally over plain HTTP, then calls `processVisionPrompt()` server-side (so your browser never has to deal with the processor's self-signed cert). Live token streaming and a working Cancel button are both included.
+
+```bash
+cd client
+npm run vision
+```
+
+Open the URL it prints (default port set by `VISION_APP_PORT`, default `4100`).
 
 ---
 

@@ -17,11 +17,27 @@ function authHeader() {
 /**
  * Stream a chat completion via OpenAI /v1/chat/completions.
  * Handles SSE chunks: data: {...}\n\n  and  data: [DONE]
+ *
+ * Vision (mode='vision'/'vision-small'): the OpenAI-compatible format wants
+ * `content` as an array of parts, with each image as a full data URI
+ * ("data:<mimeType>;base64,<data>") under `image_url.url` — unlike Ollama,
+ * which takes raw base64 with no prefix. When there are no images, `content`
+ * stays a plain string for backward compatibility with non-vision requests.
  */
-export async function streamChat({ model, systemPrompt, userPrompt, options = {}, onToken, signal }) {
+export async function streamChat({ model, systemPrompt, userPrompt, images = [], options = {}, onToken, signal }) {
   const messages = [];
   if (systemPrompt) messages.push({ role: 'system', content: systemPrompt });
-  messages.push({ role: 'user', content: userPrompt });
+
+  const content = images.length
+    ? [
+        { type: 'text', text: userPrompt },
+        ...images.map(img => ({
+          type: 'image_url',
+          image_url: { url: `data:${img.mimeType || 'image/jpeg'};base64,${img.data}` },
+        })),
+      ]
+    : userPrompt;
+  messages.push({ role: 'user', content });
 
   // Map Ollama-style options to OpenAI-style params
   const { temperature = 0.7, top_p, seed, max_tokens } = options;

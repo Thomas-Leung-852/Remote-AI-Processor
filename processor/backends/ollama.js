@@ -46,11 +46,20 @@ function endpointFor(model) {
 /**
  * Stream a chat completion from Ollama /api/chat.
  * Calls onToken(token) for each streamed chunk.
+ *
+ * Vision (mode='vision'/'vision-small'): Ollama's /api/chat wants images as
+ * an `images` array of RAW base64 strings on the user message — no
+ * "data:image/...;base64," prefix, and no mime type needed (Ollama
+ * auto-detects the format from the bytes).
  */
-export async function streamChat({ model, systemPrompt, userPrompt, options = {}, onToken, signal }) {
+export async function streamChat({ model, systemPrompt, userPrompt, images = [], options = {}, onToken, signal }) {
   const messages = [];
   if (systemPrompt) messages.push({ role: 'system', content: systemPrompt });
-  messages.push({ role: 'user', content: userPrompt });
+  messages.push({
+    role: 'user',
+    content: userPrompt,
+    ...(images.length ? { images: images.map(img => img.data) } : {}),
+  });
 
   const { base, headers } = endpointFor(model);
 

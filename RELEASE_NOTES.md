@@ -1,5 +1,17 @@
 # Release Notes — Remote AI Processor
 ---
+## v1.3.0
+2026/12/25
+
+### New
+- Added `vision` and `vision-small` models
+- Added raw log browsing
+- Added a vision client example
+
+### Modified
+- Updated historical charts
+
+
 ## v1.2.0
 2026/12/15
 

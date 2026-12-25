@@ -26,6 +26,10 @@ cp .env.example .env
 | `AI_TEMPERATURE` | `0.1` | Default temperature |
 | `AI_TOP_P` | `0.95` | Default top_p |
 | `AI_SEED` | `42` | Default seed (reproducible outputs) |
+| `AI_MAX_IMAGE_MB` | `10` | Client-side mirror of the processor's `MAX_IMAGE_MB` — rejects locally (before sending) if the resized images' total exceeds this |
+| `AI_VISION_LONG_EDGE` | `1568` | Max long-edge pixel size images are downscaled to before sending (never upscales) |
+| `AI_VISION_JPEG_QUALITY` | `85` | JPEG quality used when re-encoding (PNG sources stay PNG, uncompressed-quality) |
+| `VISION_APP_PORT` | `4100` | Port for the local vision test app (`examples/vision/server.js`) |
 
 > **Always set `CLIENT_ID`** to a meaningful name (e.g. `rpi-kitchen`, `nuc-study`). Without it, jobs appear in the dashboard as a random `rpi-xxxxxx` ID, making log analysis harder.
 
@@ -61,7 +65,11 @@ console.log('Full text:', result);
 | Mode | Uses model |
 |---|---|
 | `thinking` | `MODEL_THINKING` (e.g. `deepseek-r1:14b`) — slow, deep reasoning |
+| `thinking-small` | `MODEL_THINKING_SMALL` (e.g. `deepseek-r1:7b`) — faster, lighter reasoning |
 | `coder` | `MODEL_CODER` (e.g. `gpt-oss:20b`) — code generation |
+| `coder-small` | `MODEL_CODER_SMALL` — faster, lighter code generation |
+| `vision` | `MODEL_VISION` (e.g. `qwen2.5vl:32b`) — image understanding; see `processVisionPrompt()` below |
+| `vision-small` | `MODEL_VISION_SMALL` (e.g. `qwen2.5vl:7b`) — faster, lighter image understanding |
 | `default` | `MODEL_DEFAULT` (e.g. `llama3.2:3b`) — general purpose, fast |
 
 ---
@@ -83,6 +91,46 @@ console.log(result);
 ```
 
 Returns the full response string directly (not `{ jobId, result }` — that's unwrapped for you).
+
+---
+
+### `processVisionPrompt(opts)` — image understanding
+
+Sends one or more images alongside a prompt to a vision-capable model (`vision`/`vision-small` modes). Handles image prep for you — reads each file, auto-rotates via EXIF, downscales so the long edge is ≤ `AI_VISION_LONG_EDGE` (never upscales), re-encodes to JPEG at `AI_VISION_JPEG_QUALITY` (PNG sources stay PNG, lossless — useful for screenshots with small text), and rejects locally (before sending) if the resized total exceeds `AI_MAX_IMAGE_MB`.
+
+```js
+import { processVisionPrompt } from './client.js';
+
+const result = await processVisionPrompt({
+  userPrompt:   "What's in this image, and is anything damaged?",
+  systemPrompt: 'You are a careful home inventory inspector.',  // optional
+  imagePaths:   ['./box-12.jpg'],             // one or more local file paths
+  mode:         'vision',                     // or 'vision-small'
+  onToken:      (token) => process.stdout.write(token),  // default: stdout
+  onDone:       ({ jobId, elapsed, fullText }) => {
+    console.error(`\nDone in ${elapsed}ms (job ${jobId})`);
+  },
+  onError:      (err) => console.error('Error:', err),
+});
+
+console.log('Full text:', result);
+```
+
+Streams like `processPrompt` by default. For a single non-streaming call, use `processPromptBatch`-style options instead — or just ignore `onToken`/`onDone` and use the returned `result` string.
+
+Multiple images in one call are sent together in the same request (not one job per image):
+
+```js
+await processVisionPrompt({
+  userPrompt: 'Compare these two photos — what changed?',
+  imagePaths: ['./before.jpg', './after.jpg'],
+  mode:       'vision-small',
+});
+```
+
+If any image, after resizing, would push the request over `AI_MAX_IMAGE_MB`, `processVisionPrompt` throws before making a network call — check `err.message` for which limit was hit.
+
+See the main [README.md](./README.md#vision-image-requests) for the underlying `images` field shape and the server-side `MAX_IMAGE_MB` cap, and `examples/vision/` for a full working example (a small browser UI — run with `npm run vision`).
 
 ---
 
@@ -143,6 +191,7 @@ Add to `client/package.json` as needed:
 {
   "scripts": {
     "embed":  "node ./examples/test-embed.js",
+    "vision": "node ./examples/vision/server.js",
     "health": "node -e \"import('./client.js').then(m => m.checkHealth()).then(h => console.log(JSON.stringify(h,null,2)))\""
   }
 }
@@ -151,6 +200,7 @@ Add to `client/package.json` as needed:
 Run:
 ```bash
 npm run embed    # full embed test: single, batch, cosine similarity
+npm run vision   # starts the vision test app (browser UI) — see processVisionPrompt() above
 npm run health   # print health JSON
 ```
 

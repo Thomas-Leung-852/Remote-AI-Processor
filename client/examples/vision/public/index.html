@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Vision Test App</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --border: #2a2e38; --text: #e6e8ec;
+    --text-muted: #9aa0ab; --accent: #5b8def; --error: #ef4444; --ok: #22c55e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px;
+  }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 24px 20px 60px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .subtitle { color: var(--text-muted); margin: 0 0 24px; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 18px; margin-bottom: 18px;
+  }
+  .panel h2 { font-size: 14px; margin: 0 0 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  label { display: block; font-size: 12px; color: var(--text-muted); margin-bottom: 4px; }
+  .row { display: flex; gap: 14px; flex-wrap: wrap; }
+  .field { flex: 1; min-width: 180px; margin-bottom: 14px; }
+  input[type=text], select, textarea {
+    width: 100%; background: #0d0f14; border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text); padding: 8px 10px; font-family: inherit; font-size: 13px;
+  }
+  textarea { resize: vertical; min-height: 90px; }
+  input[type=file] { color: var(--text-muted); }
+  button {
+    background: var(--accent); color: #fff; border: none; border-radius: 6px;
+    padding: 10px 18px; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  button.secondary { background: transparent; border: 1px solid var(--border); color: var(--text); }
+  .thumbs { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+  .thumb { position: relative; width: 110px; }
+  .thumb img { width: 110px; height: 80px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); display: block; }
+  .thumb .meta { font-size: 10px; color: var(--text-muted); margin-top: 4px; word-break: break-word; }
+  .hint { font-size: 11px; color: var(--text-muted); margin-top: 6px; }
+  .status-line { display: flex; align-items: center; gap: 10px; margin: 14px 0; font-size: 13px; }
+  .status-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; }
+  .status-dot.busy { background: var(--accent); animation: pulse 1s infinite ease-in-out; }
+  .status-dot.ok { background: var(--ok); }
+  .status-dot.error { background: var(--error); }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+  pre.output {
+    background: #0d0f14; border: 1px solid var(--border); border-radius: 6px; padding: 14px;
+    min-height: 120px; white-space: pre-wrap; word-break: break-word;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Vision Test App</h1>
+  <p class="subtitle">Runs locally (<code>npm run vision</code>) and forwards to your real processor through <code>client.js</code> — no browser-side CORS or certificate issues, and resizing happens exactly like a real client, server-side.</p>
+
+  <div class="panel">
+    <h2>Image</h2>
+    <input type="file" id="fileInput" accept="image/*" multiple />
+    <div class="hint">Up to 6 images per request. Resizing/compression happens in this app (via the same client.js code a real device uses), not in your browser.</div>
+    <div class="thumbs" id="thumbs"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Request</h2>
+    <div class="row">
+      <div class="field">
+        <label for="preset">Test case preset</label>
+        <select id="preset">
+          <option value="classify" selected>1. Object classification &amp; count</option>
+          <option value="fontsize">2. UI font-size change request</option>
+          <option value="error">3. Runtime error extraction</option>
+          <option value="custom">Custom</option>
+        </select>
+      </div>
+      <div class="field" style="max-width: 160px;">
+        <label for="mode">Mode</label>
+        <select id="mode">
+          <option value="vision">vision</option>
+          <option value="vision-small">vision-small</option>
+        </select>
+      </div>
+    </div>
+    <div class="field">
+      <label for="systemPrompt">System prompt (optional)</label>
+      <input type="text" id="systemPrompt" placeholder="(none)" />
+    </div>
+    <div class="field" id="customPromptField" style="display:none;">
+      <label for="customPrompt">Custom prompt</label>
+      <textarea id="customPrompt" placeholder="Type your own prompt..."></textarea>
+    </div>
+  </div>
+
+  <button id="submitBtn">Send</button>
+  <button id="cancelBtn" class="secondary" disabled>Cancel</button>
+
+  <div class="status-line">
+    <div class="status-dot" id="statusDot"></div>
+    <span id="statusText">Idle</span>
+  </div>
+
+  <div class="panel">
+    <h2>Response</h2>
+    <pre class="output" id="output"></pre>
+  </div>
+</div>
+
+<script>
+(function () {
+  const fileInput   = document.getElementById('fileInput');
+  const thumbsEl    = document.getElementById('thumbs');
+  const preset      = document.getElementById('preset');
+  const customPromptField = document.getElementById('customPromptField');
+  const customPrompt = document.getElementById('customPrompt');
+  const systemPrompt  = document.getElementById('systemPrompt');
+  const mode        = document.getElementById('mode');
+  const submitBtn   = document.getElementById('submitBtn');
+  const cancelBtn   = document.getElementById('cancelBtn');
+  const statusDot   = document.getElementById('statusDot');
+  const statusText  = document.getElementById('statusText');
+  const output      = document.getElementById('output');
+
+  let currentAbort = null;
+  let userInitiatedCancel = false;
+
+  function setStatus(kind, text) {
+    statusDot.className = 'status-dot' + (kind ? ' ' + kind : '');
+    statusText.textContent = text;
+  }
+
+  preset.addEventListener('change', () => {
+    customPromptField.style.display = preset.value === 'custom' ? '' : 'none';
+  });
+
+  fileInput.addEventListener('change', () => {
+    thumbsEl.innerHTML = '';
+    Array.from(fileInput.files || []).forEach((file) => {
+      const div = document.createElement('div');
+      div.className = 'thumb';
+      const img = document.createElement('img');
+      img.src = URL.createObjectURL(file);
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = file.name + ' · ' + (file.size / 1024).toFixed(0) + 'KB';
+      div.appendChild(img);
+      div.appendChild(meta);
+      thumbsEl.appendChild(div);
+    });
+  });
+
+  function appendOutput(text) {
+    output.textContent += text;
+    output.scrollTop = output.scrollHeight;
+  }
+
+  async function sendRequest() {
+    const files = Array.from(fileInput.files || []);
+    if (!files.length) {
+      setStatus('error', 'Choose at least one image first.');
+      return;
+    }
+    if (preset.value === 'custom' && !customPrompt.value.trim()) {
+      setStatus('error', 'Enter a custom prompt first.');
+      return;
+    }
+
+    const fd = new FormData();
+    files.forEach((f) => fd.append('images', f));
+    fd.append('preset', preset.value);
+    fd.append('mode', mode.value);
+    fd.append('systemPrompt', systemPrompt.value.trim());
+    if (preset.value === 'custom') fd.append('customPrompt', customPrompt.value.trim());
+
+    output.textContent = '';
+    submitBtn.disabled = true;
+    cancelBtn.disabled = false;
+    setStatus('busy', 'Sending…');
+
+    const abortCtrl = new AbortController();
+    currentAbort = abortCtrl;
+    userInitiatedCancel = false;
+    const startedAt = Date.now();
+
+    try {
+      const res = await fetch('/api/test', { method: 'POST', body: fd, signal: abortCtrl.signal });
+
+      if (!res.ok || !res.body) {
+        let message = 'HTTP ' + res.status;
+        try {
+          const errBody = await res.json();
+          if (errBody && errBody.error) message = errBody.error;
+        } catch (_) { /* not JSON */ }
+        throw new Error(message);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        let sepIndex;
+        while ((sepIndex = buffer.indexOf('\n\n')) >= 0) {
+          const rawEvent = buffer.slice(0, sepIndex);
+          buffer = buffer.slice(sepIndex + 2);
+          if (!rawEvent.startsWith('data: ')) continue;
+
+          let evt;
+          try { evt = JSON.parse(rawEvent.slice(6)); } catch (_) { continue; }
+
+          switch (evt.type) {
+            case 'queued':
+              setStatus('busy', 'Queued (position ' + evt.position + ')…');
+              break;
+            case 'start':
+              setStatus('busy', 'Running on ' + evt.model + ' (' + evt.mode + ')…');
+              break;
+            case 'token':
+              appendOutput(evt.token);
+              break;
+            case 'done': {
+              const elapsedS = ((evt.elapsedMs ?? (Date.now() - startedAt)) / 1000).toFixed(1);
+              setStatus('ok', 'Done in ' + elapsedS + 's');
+              break;
+            }
+            case 'cancelled':
+              setStatus('', 'Cancelled');
+              break;
+            case 'error':
+              setStatus('error', 'Error: ' + evt.error);
+              appendOutput('\n[error] ' + evt.error);
+              break;
+          }
+        }
+      }
+    } catch (err) {
+      if (err.name === 'AbortError' && userInitiatedCancel) {
+        setStatus('', 'Cancelled');
+      } else if (err.name === 'AbortError') {
+        setStatus('error', 'Request aborted unexpectedly (not by you).');
+      } else {
+        setStatus('error', 'Request failed: ' + err.message);
+      }
+    } finally {
+      submitBtn.disabled = false;
+      cancelBtn.disabled = true;
+      currentAbort = null;
+    }
+  }
+
+  submitBtn.addEventListener('click', sendRequest);
+  cancelBtn.addEventListener('click', () => {
+    userInitiatedCancel = true;
+    if (currentAbort) currentAbort.abort();
+  });
+})();
+</script>
+</body>
+</html>

@@ -35,7 +35,7 @@ console.log(`[llm] backend: ${config.backend}`);
  * Map a request mode string to the configured model name.
  * Add new modes here — server.js never needs to change.
  *
- * @param {string} mode  — e.g. 'thinking' | 'thinking-small' | 'coder' | 'coder-small' | 'default'
+ * @param {string} mode  — e.g. 'thinking' | 'thinking-small' | 'coder' | 'coder-small' | 'vision' | 'vision-small' | 'default'
  * @returns {string}     — model name, e.g. 'deepseek-r1:7b'
  */
 export function selectModel(mode) {
@@ -45,6 +45,8 @@ export function selectModel(mode) {
     case 'thinking-small': return m.thinkingSmall;
     case 'coder':          return m.coder;
     case 'coder-small':    return m.coderSmall;
+    case 'vision':         return m.vision;
+    case 'vision-small':   return m.visionSmall;
     case 'embed':          return m.embed;
     default:               return m.default;
   }
@@ -58,6 +60,10 @@ export function selectModel(mode) {
  * @param {string}   opts.model
  * @param {string}   [opts.systemPrompt]
  * @param {string}   opts.userPrompt
+ * @param {Array<{data: string, mimeType?: string}>} [opts.images] - vision/vision-small
+ *   only: base64-encoded image data (no "data:...;base64," prefix — raw
+ *   base64 either way, each backend adapts it to its own API's expected
+ *   shape). mimeType defaults to 'image/jpeg' if omitted.
  * @param {object}   [opts.options]       - model params (temperature, top_p, seed)
  * @param {Function} opts.onToken         - called with each text token
  * @param {AbortSignal} [opts.signal]
